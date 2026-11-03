@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>toyDB benchmark dashboard</title>
+<!--
+  Template for the Phase 5 benchmark dashboard.
+
+  benchmark_runner reads this file, replaces the metrics marker line
+  below with the array of recorded metrics and writes dashboard.html next to
+  the CSV/JSON artifacts. Everything else is self-contained: no CDN, no build
+  step, no server. Open the generated dashboard.html in a browser.
+
+  Opening this template before injection shows a "no data yet" notice.
+-->
+<style>
+:root {
+  --bg: #f5f6f9;
+  --panel: #ffffff;
+  --ink: #1b2230;
+  --muted: #63708a;
+  --line: #dde2ea;
+  --accent: #2f6f8f;
+  --warn: #a8431c;
+  --good: #256b46;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+header {
+  padding: 20px 22px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+h1 { margin: 0 0 4px; font-size: 19px; letter-spacing: .01em; }
+header p { margin: 0; color: var(--muted); font-size: 13px; }
+main { max-width: 1120px; margin: 0 auto; padding: 18px 22px 44px; }
+.cards {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin-bottom: 18px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 11px 13px;
+}
+.card b { display: block; font-size: 19px; font-weight: 650; }
+.card span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.card.warn b { color: var(--warn); }
+section.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px 16px;
+  margin-bottom: 16px;
+}
+section.panel > h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+section.panel > p.hint { margin: -4px 0 12px; color: var(--muted); font-size: 12.5px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.tab {
+  border: 1px solid var(--line);
+  background: #fbfcfe;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tab[aria-selected="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.row { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; margin-bottom: 12px; }
+.field { display: flex; flex-direction: column; gap: 3px; }
+.field label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+select {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+.check { display: flex; align-items: center; gap: 6px; font-size: 13px; padding-bottom: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 9px 3px 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.chip i { width: 11px; height: 11px; border-radius: 3px; display: block; }
+.chip[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; background: #f4f5f8; }
+.plotwrap { position: relative; }
+canvas { display: block; width: 100%; height: 360px; }
+canvas.line-mode { height: 320px; }
+#tooltip {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  background: rgba(20, 26, 38, .95);
+  color: #fff;
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  max-width: 320px;
+  z-index: 5;
+}
+#tooltip b { display: block; margin-bottom: 3px; }
+#tooltip em { display: block; margin-top: 4px; color: #c8d2e4; font-style: normal; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child, th.txt, td.txt { text-align: left; }
+th { position: sticky; top: 0; background: #f2f4f8; font-weight: 600; cursor: pointer; user-select: none; }
+th.sorted-asc::after { content: " \2191"; }
+th.sorted-desc::after { content: " \2193"; }
+tbody tr:hover { background: #f7fafc; }
+.scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.mix { display: flex; height: 26px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); margin-bottom: 8px; }
+.mix div { min-width: 2px; }
+.mixlab { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+.notice {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 18px;
+  color: var(--muted);
+  text-align: center;
+}
+code { background: #f0f2f6; border-radius: 4px; padding: 1px 5px; font-size: 12.5px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+details ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 12.5px; }
+.err { color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>toyDB B+ tree / buffer pool benchmark dashboard</h1>
+  <p id="subtitle">Phase 5 &mdash; multi-size scaling, buffer pool policies, fill factor, real-world workloads, WAL cost.</p>
+</header>
+<main>
+  <div id="app">
+    <noscript><div class="notice">This dashboard needs JavaScript to chart the recorded metrics.</div></noscript>
+  </div>
+</main>
+
+<script id="toydb-metrics" type="application/json">
+__TOYDB_METRICS__
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ data */
+
+  var metrics = [];
+  var loadError = null;
+  try {
+    var raw = document.getElementById('toydb-metrics').textContent.trim();
+    metrics = raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    loadError = e.message;
+  }
+
+  var SECTION_LABELS = {
+    scaling: 'Scaling 1K \u2192 1M',
+    bufferpool: 'Buffer pool',
+    fillfactor: 'Fill factor',
+    tpcc: 'TPC-C style mix',
+    social: 'Social media mix',
+    logging: 'Append-only log',
+    wal: 'WAL overhead'
+  };
+
+  /* x axis: which dimension distinguishes the groups of a chart. */
+  var X_DIMS = {
+    records: { label: 'Indexed records', get: function (m) { return m.records; }, fmt: count },
+    pool: { label: 'Buffer pool (pages)', get: function (m) { return m.pool; }, fmt: String },
+    fill: { label: 'Fill factor (%)', get: function (m) { return m.fill; }, fmt: function (v) { return v + '%'; } }
+  };
+
+  var METRIC_CHOICES = [
+    { key: 'ops_per_sec', label: 'Throughput (ops/sec)', good: 'up' },
+    { key: 'page_acc_per_op', label: 'Page accesses / op', good: 'down' },
+    { key: 'physical_io_per_op', label: 'Physical I/O / op', good: 'down' },
+    { key: 'hit_ratio', label: 'Buffer hit ratio (%)', good: 'up' },
+    { key: 'secs', label: 'Wall time (s)', good: 'down' },
+    { key: 'index_pages', label: 'Index pages', good: 'down' },
+    { key: 'bytes_per_record', label: 'Bytes / record', good: 'down' },
+    { key: 'ops', label: 'Ops completed', good: 'none' },
+    { key: 'returned', label: 'Records returned', good: 'none' }
+  ];
+
+  var PALETTE = ['#2f6f8f', '#a8431c', '#256b46', '#7a5cad', '#b58a1f',
+                 '#3f7fa3', '#8c5a7a', '#4f6378', '#c26037', '#2b7a78'];
+
+  var state = {
+    section: null,
+    metric: 'ops_per_sec',
+    xDim: 'records',
+    chartType: 'bar',
+    logY: false,
+    hidden: {}
+  };
+
+  var summarySort = { col: 0, asc: true };
+  var allSort = { col: 0, asc: true };
+
+  /* --------------------------------------------------------------- helpers */
+
+  function count(v) {
+    if (v >= 1000000) return (v / 1000000) + 'M';
+    if (v >= 1000) return (v / 1000) + 'K';
+    return String(v);
+  }
+
+  function num(v) {
+    var a = Math.abs(v);
+    if (a >= 1000000) return (v / 1000000).toFixed(2) + 'M';
+    if (a >= 1000) return (v / 1000).toFixed(1) + 'k';
+    if (a >= 100) return v.toFixed(0);
+    if (a >= 1) return v.toFixed(2);
+    if (a === 0) return '0';
+    return v.toFixed(3);
+  }
+
+  function metricDef(key) {
+    for (var i = 0; i < METRIC_CHOICES.length; i++)
+      if (METRIC_CHOICES[i].key === key) return METRIC_CHOICES[i];
+    return METRIC_CHOICES[0];
+  }
+
+  function valueOf(m, key) {
+    return m[key] || 0;
+  }
+
+  function seriesName(m, multiPolicy) {
+    return multiPolicy ? m.test + ' \u00b7 ' + m.policy : m.test;
+  }
+
+  function unique(list) {
+    var seen = {}, out = [];
+    for (var i = 0; i < list.length; i++)
+      if (!seen[list[i]]) { seen[list[i]] = 1; out.push(list[i]); }
+    return out;
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  function sectionRows(section) {
+    return metrics.filter(function (m) { return m.section === section; });
+  }
+
+  /* ------------------------------------------------------------ rendering */
+
+  function renderShell() {
+    var app = document.getElementById('app');
+    app.textContent = '';
+    app.appendChild(renderCards());
+    app.appendChild(renderTabs());
+    app.appendChild(renderChartPanel());
+    app.appendChild(renderSummaryPanel());
+    app.appendChild(renderTablePanel());
+    app.appendChild(renderMethod());
+  }
+
+  function errorScreen() {
+    var app = document.getElementById('app');
+    app.textContent = '';
+    app.appendChild(el('div', 'notice',
+      loadError
+        ? 'The injected metrics block did not parse: ' + loadError
+        : 'No metrics injected yet. Run the benchmark in the amlayer directory: ' +
+          'make benchmark-run (quick sweep) or make benchmark-full (1K \u2192 1M). ' +
+          'That regenerates dashboard.html from this template.'));
+  }
+
+  function renderCards() {
+    var wrap = el('div', 'cards');
+    var sizes = unique(metrics.map(function (m) { return m.records; })).sort(function (a, b) { return a - b; });
+    var ops = metrics.reduce(function (s, m) { return s + (m.test === 'stream-total' ? 0 : m.ops); }, 0);
+    var errRows = metrics.filter(function (m) {
+      var hit = /(?:errors|errs)=(\d+)/.exec(m.notes || '');
+      return hit && Number(hit[1]) > 0;
+    });
+    function add(label, value, warn) {
+      var c = el('div', 'card' + (warn ? ' warn' : ''));
+      c.appendChild(el('b', null, value));
+      c.appendChild(el('span', null, label));
+      wrap.appendChild(c);
+    }
+    add('Metrics recorded', String(metrics.length));
+    add('Sizes tested', sizes.map(count).join(' / '));
+    add('Operations run', num(ops));
+    add('Sections', String(unique(metrics.map(function (m) { return m.section; })).length));
+    add('Failed ops', errRows.length ? String(errRows.length) + ' row(s)' : '0', errRows.length > 0);
+    return wrap;
+  }
+
+  function renderTabs() {
+    var panel = el('section', 'panel');
+    var sections = unique(metrics.map(function (m) { return m.section; }));
+    if (!state.section || sections.indexOf(state.section) < 0) state.section = sections[0];
+    var tabs = el('div', 'tabs');
+    tabs.setAttribute('role', 'tablist');
+    sections.forEach(function (s) {
+      var b = el('button', 'tab', SECTION_LABELS[s] || s);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', s === state.section ? 'true' : 'false');
+      b.onclick = function () {
+        state.section = s;
+        state.hidden = {};
+        defaultXDim();
+        rerender();
+      };
+      tabs.appendChild(b);
+    });
+    panel.appendChild(tabs);
+    panel.appendChild(el('p', 'hint',
+      'Every run reads the same sorted key stream from a cold buffer pool, so ' +
+      'page accesses and physical I/O per op are directly comparable.'));
+    return panel;
+  }
+
+  function defaultXDim() {
+    var rows = sectionRows(state.section);
+    var pools = unique(rows.map(function (m) { return m.pool; }));
+    var fills = unique(rows.map(function (m) { return m.fill; }));
+    if (pools.length > 1) state.xDim = 'pool';
+    else if (fills.length > 1 && state.section === 'fillfactor') state.xDim = 'fill';
+    else state.xDim = 'records';
+  }
+
+  function renderChartPanel() {
+    var panel = el('section', 'panel');
+    panel.id = 'chart-panel';
+    panel.appendChild(el('h2', null, 'Comparison'));
+
+    var row = el('div', 'row');
+
+    var fMetric = el('div', 'field');
+    fMetric.appendChild(el('label', null, 'Metric'));
+    var sel = document.createElement('select');
+    METRIC_CHOICES.forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.key;
+      o.textContent = c.label;
+      sel.appendChild(o);
+    });
+    sel.value = state.metric;
+    sel.onchange = function () { state.metric = sel.value; rerender(); };
+    fMetric.appendChild(sel);
+    row.appendChild(fMetric);
+
+    var fX = el('div', 'field');
+    fX.appendChild(el('label', null, 'Group by'));
+    var selX = document.createElement('select');
+    ['records', 'pool', 'fill'].forEach(function (k) {
+      var o = document.createElement('option');
+      o.value = k;
+      o.textContent = X_DIMS[k].label;
+      selX.appendChild(o);
+    });
+    selX.value = state.xDim;
+    selX.onchange = function () { state.xDim = selX.value; rerender(); };
+    fX.appendChild(selX);
+    row.appendChild(fX);
+
+    var fType = el('div', 'field');
+    fType.appendChild(el('label', null, 'Chart'));
+    var selT = document.createElement('select');
+    [['bar', 'Grouped bars'], ['line', 'Lines']].forEach(function (p) {
+      var o = document.createElement('option');
+      o.value = p[0];
+      o.textContent = p[1];
+      selT.appendChild(o);
+    });
+    selT.value = state.chartType;
+    selT.onchange = function () { state.chartType = selT.value; rerender(); };
+    fType.appendChild(selT);
+    row.appendChild(fType);
+
+    var lbl = el('label', 'check');
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = state.logY;
+    cb.onchange = function () { state.logY = cb.checked; drawChart(); };
+    lbl.appendChild(cb);
+    lbl.appendChild(el('span', null, 'Log scale'));
+    row.appendChild(lbl);
+    panel.appendChild(row);
+
+    var def = metricDef(state.metric);
+    panel.appendChild(el('p', 'hint', 'Y axis: ' + def.label.toLowerCase() +
+      (def.good === 'down' ? ' \u2014 lower is better.'
+       : def.good === 'up' ? ' \u2014 higher is better.' : '.')));
+
+    panel.appendChild(buildLegend());
+
+    var wrap = el('div', 'plotwrap');
+    var cv = document.createElement('canvas');
+    cv.id = 'plot';
+    if (state.chartType === 'line') cv.className = 'line-mode';
+    var tip = el('div');
+    tip.id = 'tooltip';
+    wrap.appendChild(cv);
+    wrap.appendChild(tip);
+    panel.appendChild(wrap);
+    return panel;
+  }
+
+  function buildLegend() {
+    var legend = el('div', 'legend');
+    legend.id = 'legend';
+    return legend;
+  }
+
+  /* ---------------------------------------------------------- chart series */
+
+  function chartData() {
+    var rows = sectionRows(state.section);
+    var multiPolicy = unique(rows.map(function (m) { return m.policy; })).length > 1;
+    var groups = [], series = [], byGroup = {}, rowOf = {};
+    var i, m, gk, sk;
+
+    for (i = 0; i < rows.length; i++) {
+      m = rows[i];
+      gk = X_DIMS[state.xDim].get(m);
+      sk = seriesName(m, multiPolicy);
+      if (byGroup[gk] === undefined) { byGroup[gk] = {}; rowOf[gk] = {}; groups.push(gk); }
+      byGroup[gk][sk] = valueOf(m, state.metric);
+      rowOf[gk][sk] = m;
+      if (series.indexOf(sk) < 0) series.push(sk);
+    }
+    groups.sort(function (a, b) { return a - b; });
+    series.sort();
+    return { def: metricDef(state.metric), groups: groups, series: series,
+             byGroup: byGroup, rowOf: rowOf };
+  }
+
+  function refreshLegend(data) {
+    var legend = document.getElementById('legend');
+    if (!legend) return;
+    legend.textContent = '';
+    data.series.forEach(function (name, idx) {
+      var b = el('button', 'chip');
+      var sw = el('i');
+      sw.style.background = PALETTE[idx % PALETTE.length];
+      b.appendChild(sw);
+      b.appendChild(el('span', null, name));
+      b.setAttribute('aria-pressed', state.hidden[name] ? 'false' : 'true');
+      b.onclick = function () {
+        state.hidden[name] = !state.hidden[name];
+        drawChart();
+      };
+      b.ondblclick = function () {
+        var only = data.series.length === 1 || state.hidden[name];
+        state.hidden = {};
+        if (!only) {
+          data.series.forEach(function (s) { if (s !== name) state.hidden[s] = true; });
+        }
+        drawChart();
+      };
+      b.title = 'Click to toggle, double-click to isolate';
+      legend.appendChild(b);
+    });
+  }
+
+  function drawChart() {
+    var cv = document.getElementById('plot');
+    var panel = document.getElementById('chart-panel');
+    if (!cv || !panel) return;
+    var data = chartData();
+    refreshLegend(data);
+    var shown = data.series.filter(function (s) { return !state.hidden[s]; });
+    var dpr = window.devicePixelRatio || 1;
+    var cssW = cv.clientWidth || cv.parentNode.clientWidth || 800;
+    var cssH = cv.clientHeight || 340;
+    cv.width = Math.round(cssW * dpr);
+    cv.height = Math.round(cssH * dpr);
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    var M = { l: 74, r: 18, t: 14, b: 42 };
+    var W = Math.max(10, cssW - M.l - M.r);
+    var H = Math.max(10, cssH - M.t - M.b);
+
+    var vals = [];
+    shown.forEach(function (s) {
+      data.groups.forEach(function (g) {
+        var v = data.byGroup[g][s];
+        if (v !== undefined) vals.push(v);
+      });
+    });
+    if (!data.groups.length || !shown.length) {
+      ctx.fillStyle = '#63708a';
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.fillText('No series selected.', M.l, M.t + H / 2);
+      shapes = [];
+      return;
+    }
+    var hi = Math.max.apply(null, vals);
+    var top = niceMax(hi);
+    var logLo = 0;
+    if (state.logY) {
+      var pos = vals.filter(function (v) { return v > 0; });
+      logLo = pos.length ? Math.pow(10, Math.floor(Math.log10(Math.min.apply(null, pos)))) : 1;
+      if (top <= logLo) top = logLo * 10;
+    }
+
+    function yPos(v) {
+      if (state.logY) {
+        var x = Math.max(v, logLo);
+        return M.t + H - (Math.log10(x) - Math.log10(logLo)) /
+               (Math.log10(top) - Math.log10(logLo)) * H;
+      }
+      return M.t + H - (v / top) * H;
+    }
+
+    /* grid + y labels */
+    ctx.strokeStyle = '#e6e9f0';
+    ctx.fillStyle = '#63708a';
+    ctx.font = '11.5px system-ui, sans-serif';
+    ctx.lineWidth = 1;
+    var ticks = state.logY ? logTicks(logLo, top) : linTicks(top);
+    ticks.forEach(function (t) {
+      var y = Math.round(yPos(t)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(M.l, y);
+      ctx.lineTo(M.l + W, y);
+      ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.fillText(num(t), M.l - 8, y + 4);
+    });
+
+    /* axis title */
+    ctx.save();
+    ctx.translate(14, M.t + H / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1b2230';
+    ctx.fillText(data.def.label + (state.logY ? ' (log)' : ''), 0, 0);
+    ctx.restore();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1b2230';
+    data.groups.forEach(function (g, i) {
+      var cx = M.l + (i + 0.5) * (W / data.groups.length);
+      ctx.fillStyle = '#63708a';
+      ctx.fillText(X_DIMS[state.xDim].fmt(g), cx, M.t + H + 18);
+    });
+    ctx.fillStyle = '#1b2230';
+    ctx.fillText(X_DIMS[state.xDim].label + ' (equally spaced categories)',
+      M.l + W / 2, M.t + H + 36);
+
+    shapes = [];
+    if (state.chartType === 'bar') {
+      var slot = W / data.groups.length;
+      var groupW = slot * 0.76;
+      var barW = Math.max(3, groupW / shown.length);
+      shown.forEach(function (s, si) {
+        var color = PALETTE[data.series.indexOf(s) % PALETTE.length];
+        data.groups.forEach(function (g, gi) {
+          var v = data.byGroup[g][s];
+          if (v === undefined) return;
+          var x = M.l + gi * slot + (slot - groupW) / 2 + si * barW;
+          var y = yPos(v);
+          var h = Math.max(1, M.t + H - y);
+          ctx.fillStyle = color;
+          ctx.fillRect(x, y, barW - 1.5, h);
+          shapes.push({ x: x, y: Math.min(y, M.t), w: barW - 1.5, h: h,
+                        group: g, series: s, value: v, color: color,
+                        row: data.rowOf[g][s] });
+        });
+      });
+      if (shapes.length && shapes.length <= 14) {
+        ctx.fillStyle = '#1b2230';
+        ctx.font = '11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        shapes.forEach(function (sp) {
+          ctx.fillText(num(sp.value), sp.x + sp.w / 2, sp.y - 4);
+        });
+      }
+    } else {
+      ctx.lineWidth = 2;
+      shown.forEach(function (s) {
+        var color = PALETTE[data.series.indexOf(s) % PALETTE.length];
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        var started = false;
+        data.groups.forEach(function (g, gi) {
+          var v = data.byGroup[g][s];
+          if (v === undefined) return;
+          var x = M.l + (gi + 0.5) * (W / data.groups.length);
+          var y = yPos(v);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        data.groups.forEach(function (g, gi) {
+          var v = data.byGroup[g][s];
+          if (v === undefined) return;
+          var x = M.l + (gi + 0.5) * (W / data.groups.length);
+          var y = yPos(v);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(x, y, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          shapes.push({ x: x - 7, y: y - 7, w: 14, h: 14,
+                        group: g, series: s, value: v, color: color, dot: true,
+                        row: data.rowOf[g][s] });
+        });
+      });
+      ctx.lineWidth = 1;
+    }
+
+    /* baseline */
+    ctx.strokeStyle = '#c4cbd8';
+    ctx.beginPath();
+    ctx.moveTo(M.l, M.t + H + 0.5);
+    ctx.lineTo(M.l + W, M.t + H + 0.5);
+    ctx.stroke();
+  }
+
+  var shapes = [];
+
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    var exp = Math.floor(Math.log10(v));
+    var base = Math.pow(10, exp);
+    var n = v / base;
+    var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+    return step * base;
+  }
+
+  function linTicks(top) {
+    var out = [], i;
+    for (i = 0; i <= 5; i++) out.push(top * i / 5);
+    return out;
+  }
+
+  function logTicks(lo, hi) {
+    var out = [], e = Math.round(Math.log10(lo));
+    var last = Math.round(Math.log10(hi));
+    for (; e <= last; e++) out.push(Math.pow(10, e));
+    return out;
+  }
+
+  function attachTooltip() {
+    var cv = document.getElementById('plot');
+    if (!cv) return;
+    cv.onmousemove = function (ev) {
+      var tip = document.getElementById('tooltip');
+      var rect = cv.getBoundingClientRect();
+      var mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+      var hit = null;
+      for (var i = shapes.length - 1; i >= 0; i--) {
+        var s = shapes[i];
+        if (mx >= s.x && mx <= s.x + s.w && my >= s.y && my <= s.y + s.h) { hit = s; break; }
+      }
+      if (!hit) { tip.style.display = 'none'; return; }
+      var m = hit.row || {};
+      tip.textContent = '';
+      tip.appendChild(el('b', null, hit.series));
+      tip.appendChild(el('div', null, X_DIMS[state.xDim].label + ': ' + X_DIMS[state.xDim].fmt(hit.group)));
+      tip.appendChild(el('div', null, metricDef(state.metric).label + ': ' + num(hit.value)));
+      if (m.ops !== undefined)
+        tip.appendChild(el('div', null, 'ops ' + m.ops + ' in ' + m.secs.toFixed(4) + ' s'));
+      if (m.hit_ratio !== undefined)
+        tip.appendChild(el('div', null, 'hit ratio ' + m.hit_ratio.toFixed(1) +
+          '% \u00b7 acc/op ' + m.page_acc_per_op.toFixed(2) +
+          ' \u00b7 phys/op ' + m.physical_io_per_op.toFixed(2)));
+      if (m.notes) tip.appendChild(el('em', null, m.notes));
+      tip.style.display = 'block';
+      var tw = tip.offsetWidth || 240;
+      tip.style.left = Math.min(mx + 14, Math.max(4, cv.clientWidth - tw - 6)) + 'px';
+      tip.style.top = (my + 14) + 'px';
+    };
+    cv.onmouseleave = function () {
+      var tip = document.getElementById('tooltip');
+      if (tip) tip.style.display = 'none';
+    };
+  }
+
+  /* --------------------------------------------------------- summary table */
+
+  var SUMMARY_COLS = [
+    { key: 'test', txt: true },
+    { key: 'policy', txt: true },
+    { key: 'ops' },
+    { key: 'returned' },
+    { key: 'secs', fmt: function (v) { return v.toFixed(4); } },
+    { key: 'ops_per_sec', fmt: num },
+    { key: 'page_acc_per_op', fmt: function (v) { return v.toFixed(2); } },
+    { key: 'physical_io_per_op', fmt: function (v) { return v.toFixed(3); } },
+    { key: 'hit_ratio', fmt: function (v) { return v.toFixed(1) + '%'; } },
+    { key: 'index_pages' },
+    { key: 'notes', txt: true }
+  ];
+
+  function cellText(col, m) {
+    var v = m[col.key];
+    if (v === undefined || v === null) return '';
+    return col.fmt ? col.fmt(v) : String(v);
+  }
+
+  function buildTable(cols, rows, sortState, onPick) {
+    var table = el('table');
+    var head = el('tr');
+    cols.forEach(function (col, i) {
+      var th = el('th', col.txt ? 'txt' : null, col.key);
+      th.onclick = function () { onPick(i); };
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+    var body = el('tbody');
+    rows.slice().sort(function (a, b) {
+      var k = cols[sortState.col].key;
+      var x = a[k], y = b[k];
+      var d = sortState.asc ? 1 : -1;
+      if (typeof x === 'string') return x.localeCompare(y) * d;
+      return (x - y) * d;
+    }).forEach(function (m) {
+      var tr = el('tr');
+      cols.forEach(function (col) {
+        tr.appendChild(el('td', col.txt ? 'txt' : null, cellText(col, m)));
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(body);
+    Array.prototype.forEach.call(head.children, function (th, i) {
+      if (i !== sortState.col) return;
+      th.className += ' sorted-' + (sortState.asc ? 'asc' : 'desc');
+    });
+    var holder = el('div', 'scroll');
+    holder.appendChild(table);
+    return holder;
+  }
+
+  function renderSummaryPanel() {
+    var rows = sectionRows(state.section);
+    var panel = el('section', 'panel');
+    var mixTests = rows.filter(function (m) { return m.test !== 'stream-total'; });
+    panel.appendChild(el('h2', null, 'Per-test detail'));
+    panel.appendChild(el('p', 'hint',
+      'Click a column header to sort. The page-access and physical-I/O columns are ' +
+      'per operation, so they stay comparable across tests of different length.'));
+    if (/^(tpcc|social|logging)$/.test(state.section) && mixTests.length) {
+      var total = mixTests.reduce(function (s, m) { return s + m.ops; }, 0);
+      var mix = el('div', 'mix');
+      var lab = el('div', 'mixlab');
+      mixTests.forEach(function (m, i) {
+        var share = total ? m.ops / total : 0;
+        var seg = el('div');
+        seg.style.flex = String(Math.max(share, 0.02));
+        seg.style.background = PALETTE[i % PALETTE.length];
+        seg.title = m.test + ' \u2014 ' + (share * 100).toFixed(0) + '%';
+        mix.appendChild(seg);
+        lab.appendChild(el('span', null, m.test + ' ' + (share * 100).toFixed(0) + '%'));
+      });
+      panel.appendChild(mix);
+      panel.appendChild(lab);
+      panel.appendChild(el('p', 'hint',
+        'Share of the ' + total + ' operations issued by this workload generator.'));
+    }
+    panel.appendChild(buildTable(SUMMARY_COLS, rows, summarySort, function (i) {
+      if (summarySort.col === i) summarySort.asc = !summarySort.asc;
+      else { summarySort.col = i; summarySort.asc = true; }
+      rerender();
+    }));
+    return panel;
+  }
+
+  var ALL_COLS = [
+    { key: 'section', txt: true },
+    { key: 'dataset', txt: true },
+    { key: 'test', txt: true },
+    { key: 'policy', txt: true },
+    { key: 'pool' },
+    { key: 'fill' },
+    { key: 'records' },
+    { key: 'ops' },
+    { key: 'secs', fmt: function (v) { return v.toFixed(4); } },
+    { key: 'ops_per_sec', fmt: num },
+    { key: 'page_acc_per_op', fmt: function (v) { return v.toFixed(2); } },
+    { key: 'physical_io_per_op', fmt: function (v) { return v.toFixed(3); } },
+    { key: 'hit_ratio', fmt: function (v) { return v.toFixed(1) + '%'; } },
+    { key: 'index_pages' },
+    { key: 'bytes_per_record', fmt: function (v) { return v.toFixed(2); } },
+    { key: 'notes', txt: true }
+  ];
+
+  function renderTablePanel() {
+    var panel = el('section', 'panel');
+    panel.appendChild(el('h2', null, 'All metrics'));
+    panel.appendChild(el('p', 'hint',
+      'The same rows are written to benchmark_results.csv and benchmark_metrics.json ' +
+      'next to this file; the dashboard only formats them.'));
+    panel.appendChild(buildTable(ALL_COLS, metrics, allSort, function (i) {
+      if (allSort.col === i) allSort.asc = !allSort.asc;
+      else { allSort.col = i; allSort.asc = true; }
+      rerender();
+    }));
+    return panel;
+  }
+
+  function renderMethod() {
+    var d = el('details');
+    d.appendChild(el('summary', null, 'How these numbers were produced'));
+    var ul = el('ul');
+    [
+      'Every phase re-initialises the buffer pool, so no run inherits pages from the previous one; page accesses and physical I/O are deltas of the PF layer statistics around the timed region.',
+      'Keys are a unique integer stream drawn with a fixed seed (splitmix64), inserted in ascending order for the bulk/sorted paths and shuffled for the point/range paths.',
+      'Scaling sweeps the indexed record count; the buffer pool sweep varies pool size at a fixed record count and a skewed read set (80% of reads fall in the hottest fifth of the key space).',
+      'Workloads: TPC-C style 55% point reads / 20% range / 15% inserts / 10% updates, social 25% inserts (recent ids) / 55% recent range reads / 20% point reads, logging append-only inserts with occasional newest-N range reads.',
+      'WAL cost compares the same insert stream with the log enabled and disabled; the PF layer logs a full page image per modified page.',
+      'Fill factor: leaf capacity is min(configured maxKeys, physical space). The AM layer budgets 8 bytes per entry while a leaf spends 12, so from roughly 70% upward the physical ceiling binds and 70% and 90% behave alike. That plateau is a finding, not a harness artifact.'
+    ].forEach(function (t) { ul.appendChild(el('li', null, t)); });
+    d.appendChild(ul);
+    return d;
+  }
+
+  function rerender() {
+    renderShell();
+    attachTooltip();
+    drawChart();
+  }
+
+  if (!metrics.length) {
+    errorScreen();
+  } else {
+    document.getElementById('subtitle').textContent =
+      'Phase 5 \u2014 ' + metrics.length + ' metrics across ' +
+      unique(metrics.map(function (m) { return m.section; })).length + ' sections.';
+    state.section = metrics[0].section;
+    defaultXDim();
+    renderShell();
+    attachTooltip();
+    drawChart();
+    window.addEventListener('resize', drawChart);
+  }
+})();
+</script>
+</body>
+</html>
